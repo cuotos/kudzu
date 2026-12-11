@@ -249,7 +249,7 @@
     color: var(--accent);
   }
   .act[disabled], .add[disabled], .session[disabled] { opacity: 0.4; cursor: progress; }
-  .session { display: inline-flex; margin-left: 0.75rem; }
+  .session { display: inline-flex; margin-left: 0.75rem; text-decoration: none; }
   /* An author `display` beats the UA rule for [hidden], so say it explicitly:
      with JS off the button never appears, because it would do nothing. */
   .session[hidden] { display: none; }
@@ -390,7 +390,7 @@
   <header class="bar" id="bar" data-mood="{{.Mood}}">
     <span class="wordmark">kudzu</span>
     <span class="bar-meta">gate board</span>
-    {{if .Writes}}<button type="button" class="session" id="session" hidden>sign in</button>{{end}}
+    {{if .Writes}}{{if .Google}}<a class="session" id="session" href="/ui/login" hidden>sign in</a>{{else}}<button type="button" class="session" id="session" hidden>sign in</button>{{end}}{{end}}
     <span class="bar-stamp">{{.Tracked}} &middot; {{.Updated}}</span>
   </header>
 
@@ -482,7 +482,7 @@
       <span class="signed-only">
         <button type="button" class="add" data-act="new-freeze">freeze a gate&hellip;</button>
       </span>
-      Sign in with a <code>KUDZU_WRITE_TOKENS</code> value to freeze, unfreeze and manage windows from here.
+      {{if .Google}}Signed in with Google, you can freeze, unfreeze and manage windows from here.{{else}}Sign in with a <code>KUDZU_WRITE_TOKENS</code> value to freeze, unfreeze and manage windows from here.{{end}}
       The same actions are available as <code>POST /v1/gate/freeze</code>, <code>POST /v1/gate/unfreeze</code> and <code>/v1/schedules</code>.
     </p>
     {{else}}
@@ -496,6 +496,7 @@
 {{if .Writes}}
 <!-- Dialogs live outside #board so the 15s refresh cannot rip an open one out
      from under you. -->
+{{if not .Google}}
 <dialog id="dlg-signin">
   <form id="form-signin">
     <h2>sign in</h2>
@@ -514,6 +515,7 @@
     </div>
   </form>
 </dialog>
+{{end}}
 
 <dialog id="dlg-freeze">
   <form id="form-freeze">
@@ -638,6 +640,60 @@
 
 {{if .Writes}}
 <script>
+{{if .Google}}
+  // --- session ---------------------------------------------------------
+  // Sign-in is Google's, through the gateway in front of this service. The
+  // page holds no credential: the gateway attaches it to /ui/api calls, and
+  // whoami says who, if anyone, is signed in. With nobody signed in the board
+  // is read-only, with no controls.
+  const API_BASE = "/ui/api";
+  const actor = () => ""; // the server records the signed-in email
+  const extraHeaders = () => ({ "X-Kudzu-UI": "1", accept: "application/json" });
+  const UNAUTHORISED = "signed out \u2014 sign in again";
+
+  // A login proxy often answers a missing or expired session with a redirect
+  // to Google rather than a 401. Following it would fetch a page we cannot
+  // read, so ask for redirects not to be followed and treat one like a 401.
+  const fetchOptions = { redirect: "manual" };
+  const isSignedOut = (res) =>
+    res.status === 401 || res.status === 0 || res.type === "opaqueredirect";
+
+  const $ = (sel) => document.querySelector(sel);
+  const oops = $("#oops");
+
+  let email = "";
+  let answered = false; // whoami has replied at least once
+
+  // paint reflects the session on the page. It runs after every refresh, since
+  // refresh replaces the bar the session link lives in. The link stays hidden
+  // until whoami has answered, so signed-in users never see "sign in" flash.
+  function paint() {
+    document.body.toggleAttribute("data-signed-in", email !== "");
+    const el = $("#session");
+    if (!el) return;
+    el.hidden = !answered;
+    if (email) {
+      el.textContent = email;
+      el.removeAttribute("href");
+    } else {
+      el.textContent = "sign in";
+      el.setAttribute("href", "/ui/login");
+    }
+  }
+
+  async function whoami() {
+    try {
+      const res = await fetch("/ui/api/whoami", Object.assign({ headers: extraHeaders() }, fetchOptions));
+      email = res.ok && !isSignedOut(res) ? ((await res.json()).email || "") : "";
+    } catch (err) {
+      // Could not reach the service or read the reply: keep what we knew.
+    }
+    answered = true;
+    paint();
+  }
+
+  const signOut = () => { email = ""; paint(); };
+{{else}}
   // --- session ---------------------------------------------------------
   // The write endpoints want a bearer token, and a browser has nowhere safe to
   // put one, so we ask for it and keep it in sessionStorage: gone when the tab
@@ -646,6 +702,11 @@
   // before any of this existed: read-only, no controls.
   const TOKEN_KEY = "kudzu.token";
   const ACTOR_KEY = "kudzu.actor";
+  const API_BASE = "/v1";
+  const extraHeaders = () => ({ authorization: "Bearer " + token() });
+  const UNAUTHORISED = "token rejected \u2014 sign in again";
+  const fetchOptions = {};
+  const isSignedOut = (res) => res.status === 401;
 
   // Storage throws in some privacy modes, so every access is guarded.
   function read(store, key) {
@@ -672,6 +733,10 @@
     btn.textContent = signed ? `${actor() || "signed in"} \u00b7 sign out` : "sign in";
   }
 
+  // The token is wrong or has been rotated; drop it and ask again.
+  const signOut = () => { save(sessionStorage, TOKEN_KEY, ""); paint(); };
+{{end}}
+
   function complain(message, form) {
     const target = form ? form.querySelector(".oops") : oops;
     if (!target) return;
@@ -685,19 +750,17 @@
 
   // --- api -------------------------------------------------------------
   async function api(method, path, body) {
-    const res = await fetch(path, {
+    const res = await fetch(API_BASE + path, Object.assign({
       method,
       headers: Object.assign(
-        { authorization: "Bearer " + token() },
+        extraHeaders(),
         body ? { "content-type": "application/json" } : {},
       ),
       body: body ? JSON.stringify(body) : undefined,
-    });
-    if (res.status === 401) {
-      // The token is wrong or has been rotated; drop it and ask again.
-      save(sessionStorage, TOKEN_KEY, "");
-      paint();
-      throw new Error("token rejected \u2014 sign in again");
+    }, fetchOptions));
+    if (isSignedOut(res)) {
+      signOut();
+      throw new Error(UNAUTHORISED);
     }
     if (!res.ok) {
       let detail = res.statusText;
@@ -754,10 +817,10 @@
     btn.disabled = true;
     try {
       if (at.act === "unfreeze") {
-        await api("POST", "/v1/gate/unfreeze", { service: at.service, env: at.env, actor: actor() });
+        await api("POST", "/gate/unfreeze", { service: at.service, env: at.env, actor: actor() });
       } else if (at.act === "delete-schedule") {
         const q = new URLSearchParams({ service: at.service, env: at.env });
-        await api("DELETE", `/v1/schedules/${encodeURIComponent(at.id)}?${q}`);
+        await api("DELETE", `/schedules/${encodeURIComponent(at.id)}?${q}`);
       }
       await refresh();
     } catch (err) {
@@ -767,6 +830,7 @@
     }
   });
 
+{{if not .Google}}
   // The session button both signs in and signs out.
   document.addEventListener("click", (ev) => {
     if (!ev.target.closest("#session")) return;
@@ -786,6 +850,7 @@
     paint();
     f.closest("dialog").close();
   });
+{{end}}
 
   // --- forms -----------------------------------------------------------
   async function submitForm(ev, build) {
@@ -808,7 +873,7 @@
 
   $("#form-freeze").addEventListener("submit", (ev) => submitForm(ev, (f) => {
     const ttl = f.ttl.value.trim();
-    return ["POST", "/v1/gate/freeze", {
+    return ["POST", "/gate/freeze", {
       service: f.service.value.trim(),
       env: f.env.value.trim(),
       reason: f.reason.value.trim(),
@@ -849,13 +914,17 @@
       body.start = new Date(f.start.value).toISOString();
       body.end = new Date(f.end.value).toISOString();
     }
-    return ["POST", "/v1/schedules", body];
+    return ["POST", "/schedules", body];
   }));
 
   // The bar carrying the session button is replaced on every refresh, so the
   // session has to be repainted afterwards.
   afterRefresh.push(paint);
-  paint();
+  paint();{{if .Google}}
+  // Re-check only while signed in. Signed out, there is nothing to expire, and
+  // signing in goes through /ui/login, which reloads the page.
+  afterRefresh.push(() => { if (email) whoami(); });
+  whoami();{{end}}
 </script>
 {{end}}
 </body>

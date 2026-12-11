@@ -97,19 +97,22 @@ behind a strict CSP.
 ### Acting from the board
 
 The board is read-only unless you ask for otherwise. Set **`KUDZU_UI_WRITES=true`**
-and it grows a **sign in** button: paste a value from `KUDZU_WRITE_TOKENS`, give
-your name, and the controls appear — freeze and unfreeze per gate, freeze a
-service/environment Kudzu has never seen, and add or delete freeze windows. They
-call the same authenticated endpoints listed above; your name is sent as the
-`actor`, so the board still records who did what.
+and it grows a **sign in** button. With [Google sign-in](#google-sign-in) on, that
+is a link to `/ui/login`. With it off (the default), token mode applies: paste a
+value from `KUDZU_WRITE_TOKENS`, give your name, and the controls appear:
+freeze and unfreeze per gate, freeze a service/environment Kudzu has never
+seen, and add or delete freeze windows. They call the same authenticated
+endpoints listed above; your name is sent as the `actor`, so the board still
+records who did what.
 
 With `KUDZU_UI_WRITES` unset the page carries no controls, no dialogs and no
 session script at all — there is nothing to press, rather than something merely
 hidden. It defaults off because using it means pasting a write token into a
 browser, which should be a decision rather than something an upgrade hands you.
 
-The token is held in `sessionStorage` and is gone when you close the tab; your
-name is remembered in `localStorage`. Two consequences worth knowing:
+In token mode the token is held in `sessionStorage` and is gone when you close
+the tab; your name is remembered in `localStorage`. Two consequences worth
+knowing:
 
 - The token is readable by any script running on the page. Kudzu ships no
   third-party JS and escapes every stored field through `html/template`, but a
@@ -130,6 +133,62 @@ It is served under the same auth rules as the other read endpoints, so with
 `KUDZU_REQUIRE_READ_AUTH=true` a browser cannot load it (browsers do not send
 bearer tokens). If you need both, put Kudzu behind an authenticating
 ingress/SSO layer and leave `KUDZU_REQUIRE_READ_AUTH` off.
+
+### Google sign-in
+
+Optional. People sign in to the board with Google instead of pasting a shared
+token or typing a name. Shared tokens keep working for CI and the API.
+
+**Kudzu validates Google ID tokens; it never runs a login and keeps no
+sessions.** Set `KUDZU_GOOGLE_CLIENT_IDS` and `KUDZU_GOOGLE_DOMAINS` (Helm:
+`config.google.clientIDs` and `config.google.domains`). A bearer value is checked
+against `KUDZU_WRITE_TOKENS` first; if none matches, it is checked as a Google ID
+token, which passes only if:
+
+- the signature is valid against Google's published keys;
+- the issuer is `https://accounts.google.com` or `accounts.google.com`;
+- the audience is one of `KUDZU_GOOGLE_CLIENT_IDS`;
+- it has not expired (small clock-skew allowance);
+- `email_verified` is true;
+- `hd` is one of `KUDZU_GOOGLE_DOMAINS`, which rules out personal Google
+  accounts registered with a work address.
+
+This applies wherever a token is accepted, so `/v1` writes take Google tokens
+too. The token's email becomes the recorded `actor`; any `actor` in the body is
+ignored.
+
+Routes, present only when Google sign-in is on (`GET /` redirects to `/ui`
+either way):
+
+| Route | Purpose |
+|---|---|
+| `GET /ui/login` | redirects to `/ui`; behind your login, visiting it signs you in |
+| `GET /ui/api/whoami` | `{"email": "..."}` for a valid Google token, else `401` |
+| `POST /ui/api/gate/freeze`, `POST /ui/api/gate/unfreeze` | as `/v1`, Google token only |
+| `POST /ui/api/schedules`, `DELETE /ui/api/schedules/{id}` | as `/v1`, Google token only |
+
+Writes under `/ui/api/` must send `X-Kudzu-UI: 1` and, when the browser sends
+`Sec-Fetch-Site`, it must be `same-origin`. That stops another site driving a
+signed-in browser, since the token arrives because of a login cookie.
+
+**Your side:** put `/ui/login` and `/ui/api/` behind a login that forwards the
+user's Google ID token to Kudzu as `Authorization: Bearer <token>`, and forward
+`Authorization` on those paths only. Google ID tokens last 1 hour, so refresh
+the session sooner. For example, with oauth2-proxy:
+
+```yaml
+set-authorization-header: true   # pass the ID token back to the gateway
+cookie-refresh: 30m              # renew it before its 1 hour life ends
+```
+
+Behind a gateway that runs oauth2-proxy as an external auth check, configure
+the check on `/ui/login` and `/ui/api/` to forward the `authorization` header
+to Kudzu. `GET /ui` stays readable by anyone who can reach it.
+
+Have `/ui/api/` answer `401` rather than redirecting to the login page when the
+session is missing. The board copes with a redirect, but `401` is cleaner. With
+oauth2-proxy, list the path under `api-route` (`api_routes` in TOML), for
+example `api-route: ^/ui/api/`.
 
 ## API documentation
 
@@ -174,6 +233,8 @@ groups immediately. Without the App, a trip is simply caught by the next
 | `KUDZU_WRITE_TOKENS` | – | comma-separated bearer tokens for write endpoints (fail-closed if empty) |
 | `KUDZU_REQUIRE_READ_AUTH` | `false` | also require a token on reads |
 | `KUDZU_UI_WRITES` | `false` | reveal the gate board's freeze/unfreeze/window controls |
+| `KUDZU_GOOGLE_CLIENT_IDS` | – | comma-separated Google OAuth client IDs accepted as a token's audience; empty turns Google sign-in off (see [Google sign-in](#google-sign-in)) |
+| `KUDZU_GOOGLE_DOMAINS` | – | comma-separated Google Workspace domains accepted in the token's `hd` claim; required when client IDs are set, or Kudzu refuses to start |
 | `BREAKER_FAILURE_THRESHOLD` | `1` | consecutive failures that trip the breaker |
 | `REQUIRED_CHECK_CONTEXT` | `kudzu-gate` | commit-status context used for eviction; must match the required check name |
 | `GITHUB_APP_ID` / `GITHUB_APP_INSTALLATION_ID` | – | enable eviction |

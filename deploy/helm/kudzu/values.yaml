@@ -17,6 +17,14 @@ config:
   # using them means pasting a write token into a browser, so it stays a
   # deliberate choice. The write API is unaffected either way.
   uiWrites: false
+  # Google sign-in for the board. Both lists are needed: clientIDs are the OAuth
+  # client IDs accepted as the token audience, domains the Google Workspace
+  # domains accepted in the token's `hd` claim. Empty clientIDs turns it off.
+  # Kudzu does not run the login: you must put /ui/login and /ui/api/ behind a
+  # login that forwards the Google ID token as `Authorization: Bearer`.
+  google:
+    clientIDs: []
+    domains: []
   redis:
     # Used only when redis.enabled is false (external Redis). When the bundled
     # Redis below is enabled, REDIS_ADDR is derived from its Service instead.

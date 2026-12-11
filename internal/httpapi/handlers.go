@@ -36,6 +36,10 @@ type Server struct {
 	// uiWrites reveals the gate board's write controls. It gates the rendered
 	// page only; the write endpoints are authorised the same way regardless.
 	uiWrites bool
+
+	// google is true when Google sign-in is configured; the board then signs in
+	// through /ui/login and writes via /ui/api instead of asking for a token.
+	google bool
 }
 
 func newServer(svc GateService, log *slog.Logger) *Server {
@@ -81,6 +85,9 @@ func (s *Server) handleFreeze(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	if e := signedInEmail(r.Context()); e != "" {
+		req.Actor = e
+	}
 	g, err := s.svc.Freeze(r.Context(), gate.Key{Service: req.Service, Env: req.Env},
 		req.Reason, req.Actor, time.Duration(req.TTLSeconds)*time.Second)
 	if err != nil {
@@ -100,6 +107,9 @@ func (s *Server) handleUnfreeze(w http.ResponseWriter, r *http.Request) {
 	var req unfreezeReq
 	if !decode(w, r, &req) {
 		return
+	}
+	if e := signedInEmail(r.Context()); e != "" {
+		req.Actor = e
 	}
 	g, err := s.svc.Unfreeze(r.Context(), gate.Key{Service: req.Service, Env: req.Env}, req.Actor)
 	if err != nil {

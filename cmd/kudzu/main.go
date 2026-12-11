@@ -16,6 +16,7 @@ import (
 	"github.com/cuotos/kudzu/internal/config"
 	"github.com/cuotos/kudzu/internal/gate"
 	gh "github.com/cuotos/kudzu/internal/github"
+	"github.com/cuotos/kudzu/internal/googleauth"
 	"github.com/cuotos/kudzu/internal/httpapi"
 	"github.com/cuotos/kudzu/internal/observability"
 	redisstore "github.com/cuotos/kudzu/internal/store/redis"
@@ -74,6 +75,18 @@ func run(log *slog.Logger) error {
 
 	metrics := observability.New(svc, log)
 
+	var google *googleauth.Verifier
+	if cfg.GoogleEnabled() {
+		google, err = googleauth.New(context.Background(), googleauth.Config{
+			ClientIDs: cfg.GoogleClientIDs,
+			Domains:   cfg.GoogleDomains,
+		})
+		if err != nil {
+			return err
+		}
+		log.Info("Google sign-in enabled", "domains", cfg.GoogleDomains)
+	}
+
 	router := httpapi.NewRouter(httpapi.Options{
 		Service:         svc,
 		Metrics:         metrics,
@@ -81,6 +94,7 @@ func run(log *slog.Logger) error {
 		WriteTokens:     cfg.WriteTokens,
 		RequireReadAuth: cfg.RequireReadAuth,
 		UIWrites:        cfg.UIWrites,
+		Google:          google,
 		Log:             log,
 	})
 
