@@ -134,9 +134,18 @@ func (s *Store) DeleteSchedule(ctx context.Context, k gate.Key, id string) error
 // DeleteGate removes every key the gate owns and its membership of the keys
 // set, in one round trip. Redis DEL and SREM are both no-ops on absent keys, so
 // deleting an unknown gate succeeds quietly.
+//
+// Every command touches a single key, and they are pipelined rather than sent
+// as a MULTI transaction. The gate's keys hash to different slots, and a
+// cluster-mode Redis or Valkey (ElastiCache Serverless among them) rejects a
+// multi-key command or transaction across slots with CROSSSLOT. The cost is
+// atomicity: a failure part-way can leave a gate half-deleted, and since every
+// step is idempotent, deleting it again finishes the job.
 func (s *Store) DeleteGate(ctx context.Context, k gate.Key) error {
-	pipe := s.rdb.TxPipeline()
-	pipe.Del(ctx, freezeKey(k), breakerKey(k), schedKey(k), auditKey(k))
+	pipe := s.rdb.Pipeline()
+	for _, key := range []string{freezeKey(k), breakerKey(k), schedKey(k), auditKey(k)} {
+		pipe.Del(ctx, key)
+	}
 	pipe.SRem(ctx, keysSet, k.Service+keySep+k.Env)
 	_, err := pipe.Exec(ctx)
 	return err
