@@ -17,7 +17,7 @@ type Config struct {
 	RedisUsername   string // ACL user; empty means the default user
 	RedisPassword   string
 	RedisDB         int
-	RedisTLS        bool // connect over TLS (required by e.g. ElastiCache Serverless)
+	RedisTLS        bool     // connect over TLS (required by e.g. ElastiCache Serverless)
 	WriteTokens     []string // bearer tokens accepted on write endpoints
 	RequireReadAuth bool     // also require a token on read endpoints
 	// UIWrites reveals the gate board's freeze/unfreeze/schedule controls. Off
@@ -35,6 +35,12 @@ type Config struct {
 	GitHubInstallationID int64
 	GitHubPrivateKey     []byte // PEM bytes
 	GitHubAPIBaseURL     string // e.g. https://github.acme.com/api/v3/ for GHES
+
+	// Google sign-in for the board. Sign-in is off while GoogleClientIDs is
+	// empty. GoogleDomains limits which Google accounts may sign in, and must
+	// be set whenever client IDs are.
+	GoogleClientIDs []string // OAuth client IDs whose ID tokens are accepted
+	GoogleDomains   []string // hosted domains (Google Workspace) allowed to sign in
 }
 
 // Load reads configuration from environment variables, applying defaults.
@@ -54,6 +60,8 @@ func Load() (Config, error) {
 	}
 
 	c.WriteTokens = splitNonEmpty(os.Getenv("KUDZU_WRITE_TOKENS"))
+	c.GoogleClientIDs = splitNonEmpty(os.Getenv("KUDZU_GOOGLE_CLIENT_IDS"))
+	c.GoogleDomains = splitNonEmpty(os.Getenv("KUDZU_GOOGLE_DOMAINS"))
 
 	var err error
 	if v := os.Getenv("GITHUB_APP_ID"); v != "" {
@@ -74,6 +82,9 @@ func Load() (Config, error) {
 			return c, fmt.Errorf("GITHUB_APP_PRIVATE_KEY_FILE: %w", err)
 		}
 	}
+	if c.GoogleEnabled() && len(c.GoogleDomains) == 0 {
+		return c, fmt.Errorf("KUDZU_GOOGLE_DOMAINS: required when KUDZU_GOOGLE_CLIENT_IDS is set")
+	}
 	return c, nil
 }
 
@@ -93,6 +104,11 @@ func (c Config) RedisTLSConfig() *tls.Config {
 // EvictionEnabled reports whether GitHub App credentials are present.
 func (c Config) EvictionEnabled() bool {
 	return c.GitHubAppID != 0 && c.GitHubInstallationID != 0 && len(c.GitHubPrivateKey) > 0
+}
+
+// GoogleEnabled reports whether Google sign-in is configured.
+func (c Config) GoogleEnabled() bool {
+	return len(c.GoogleClientIDs) > 0
 }
 
 func getenv(k, def string) string {

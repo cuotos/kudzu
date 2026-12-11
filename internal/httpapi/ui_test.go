@@ -37,10 +37,10 @@ func getHTML(t *testing.T, h http.Handler, path, token string) (*httptest.Respon
 	return rec, rec.Body.String()
 }
 
-func TestDashboardServedAtRootAndUI(t *testing.T) {
+func TestDashboardServedAtUI(t *testing.T) {
 	h := newTestRouter()
 
-	for _, path := range []string{"/", "/ui"} {
+	for _, path := range []string{"/ui"} {
 		rec, body := getHTML(t, h, path, "")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: code=%d", path, rec.Code)
@@ -509,7 +509,7 @@ func TestDashboardHasNoControlsUnlessUIWritesIsOn(t *testing.T) {
 	_, body := getHTML(t, h, "/ui", "")
 	// Nothing to press, rather than something merely hidden: no controls, no
 	// dialogs, no session script.
-	for _, unwanted := range []string{"data-act=", "<dialog", `id="session"`, "sessionStorage", "kudzu.token"} {
+	for _, unwanted := range []string{"data-act=", "<dialog", `id="session"`, "sessionStorage", "kudzu.token", "/ui/api/"} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("read-only board should not contain %q", unwanted)
 		}
@@ -556,5 +556,38 @@ func TestDashboardReasonIsOptional(t *testing.T) {
 	_, body = getHTML(t, h, "/ui", "")
 	if row := blockedRow(t, body, "orders"); !strings.Contains(row, `<td class="reason">—</td>`) {
 		t.Errorf("reasonless freeze should render an em dash: %s", row)
+	}
+}
+
+func TestDashboardGoogleMode(t *testing.T) {
+	h, _ := newGoogleRouter(t)
+	_, body := getHTML(t, h, "/ui", "")
+	for _, want := range []string{"/ui/api/whoami", `href="/ui/login"`, "X-Kudzu-UI", "data-act=",
+		`redirect: "manual"`, `"opaqueredirect"`, `accept: "application/json"`, "if (email) whoami()"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("Google board should contain %q", want)
+		}
+	}
+	for _, unwanted := range []string{`id="dlg-signin"`, "sessionStorage", "kudzu.token", "kudzu.actor", `name="actor"`, "KUDZU_WRITE_TOKENS"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("Google board should not contain %q", unwanted)
+		}
+	}
+	if !strings.Contains(body, "Signed in with Google, you can freeze, unfreeze and manage windows from here.") {
+		t.Error("Google board is missing its footer copy")
+	}
+}
+
+func TestDashboardTokenModeUnchanged(t *testing.T) {
+	_, body := getHTML(t, newUIWritesRouter(), "/ui", "")
+	for _, want := range []string{`id="dlg-signin"`, "kudzu.token", `const API_BASE = "/v1"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("token board should contain %q", want)
+		}
+	}
+	for _, unwanted := range []string{"/ui/api/", "X-Kudzu-UI", "redirect:", "opaqueredirect"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("token board should not contain %q", unwanted)
+		}
 	}
 }

@@ -47,8 +47,12 @@ func (r routeDef) docPath() string {
 
 var routes = []routeDef{
 	// Human-facing pages and the machine-readable spec, gated like the reads.
-	{Method: "GET", Pattern: "/{$}", Label: "/ui", Auth: authRead,
-		Handler: func(s *Server) http.HandlerFunc { return s.handleUI }},
+	{Method: "GET", Pattern: "/{$}", Label: "/", Auth: authNone,
+		Handler: func(s *Server) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, "/ui", http.StatusFound)
+			}
+		}},
 	{Method: "GET", Pattern: "/ui", Auth: authRead,
 		Handler: func(s *Server) http.HandlerFunc { return s.handleUI }},
 	{Method: "GET", Pattern: "/docs", Auth: authRead,

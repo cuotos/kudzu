@@ -187,11 +187,10 @@
     "/": {
       "get": {
         "tags": ["pages"],
-        "summary": "The gate board",
-        "description": "A read-only HTML dashboard of every known gate. Identical to /ui.",
+        "summary": "Redirects to the gate board",
+        "description": "Sends the browser to /ui, which is where the board lives. Never authenticated.",
         "responses": {
-          "200": { "description": "The dashboard.", "content": { "text/html": { "schema": { "type": "string" } } } },
-          "401": { "description": "Read auth is enabled, which a browser cannot satisfy; put Kudzu behind an authenticating ingress instead." }
+          "302": { "description": "Redirect to /ui.", "headers": { "Location": { "description": "Always /ui.", "schema": { "type": "string" } } } }
         }
       }
     },
@@ -199,7 +198,7 @@
       "get": {
         "tags": ["pages"],
         "summary": "The gate board",
-        "description": "A read-only HTML dashboard of every known gate. Identical to /.",
+        "description": "A read-only HTML dashboard of every known gate. The board lives here; / redirects to it.",
         "responses": {
           "200": { "description": "The dashboard.", "content": { "text/html": { "schema": { "type": "string" } } } },
           "401": { "description": "Read auth is enabled and the token was missing or wrong." }
@@ -234,7 +233,7 @@
       "bearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "A token from KUDZU_WRITE_TOKENS. Kudzu fails closed: with no tokens configured, every write is rejected."
+        "description": "A token from KUDZU_WRITE_TOKENS or, when Google sign-in is configured, a Google ID token for an allowed account (the account's email is then recorded as the actor). Kudzu fails closed: with no tokens configured, every write is rejected."
       }
     },
     "schemas": {

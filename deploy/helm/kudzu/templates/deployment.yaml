@@ -63,6 +63,14 @@ spec:
               value: {{ .Values.config.requireReadAuth | quote }}
             - name: KUDZU_UI_WRITES
               value: {{ .Values.config.uiWrites | quote }}
+            {{- /* dig: an old release upgraded with --reuse-values has no google key. */}}
+            {{- $google := dig "google" dict .Values.config }}
+            {{- if $google.clientIDs }}
+            - name: KUDZU_GOOGLE_CLIENT_IDS
+              value: {{ join "," $google.clientIDs | quote }}
+            - name: KUDZU_GOOGLE_DOMAINS
+              value: {{ join "," (default list $google.domains) | quote }}
+            {{- end }}
             - name: KUDZU_WRITE_TOKENS
               valueFrom:
                 secretKeyRef:

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -14,6 +15,7 @@ var allEnv = []string{
 	"REQUIRED_CHECK_CONTEXT", "GITHUB_API_BASE_URL", "KUDZU_REQUIRE_READ_AUTH",
 	"KUDZU_UI_WRITES",
 	"BREAKER_FAILURE_THRESHOLD", "KUDZU_WRITE_TOKENS",
+	"KUDZU_GOOGLE_CLIENT_IDS", "KUDZU_GOOGLE_DOMAINS",
 	"GITHUB_APP_ID", "GITHUB_APP_INSTALLATION_ID",
 	"GITHUB_APP_PRIVATE_KEY", "GITHUB_APP_PRIVATE_KEY_FILE",
 }
@@ -67,6 +69,12 @@ func TestLoadDefaults(t *testing.T) {
 	if c.EvictionEnabled() {
 		t.Error("EvictionEnabled = true with no GitHub App creds")
 	}
+	if c.GoogleClientIDs != nil || c.GoogleDomains != nil {
+		t.Errorf("Google lists = %v / %v, want nil", c.GoogleClientIDs, c.GoogleDomains)
+	}
+	if c.GoogleEnabled() {
+		t.Error("GoogleEnabled = true by default, want off")
+	}
 }
 
 func TestLoadFromEnv(t *testing.T) {
@@ -82,6 +90,8 @@ func TestLoadFromEnv(t *testing.T) {
 	t.Setenv("KUDZU_UI_WRITES", "true")
 	t.Setenv("BREAKER_FAILURE_THRESHOLD", "5")
 	t.Setenv("KUDZU_WRITE_TOKENS", "a, b ,, c")
+	t.Setenv("KUDZU_GOOGLE_CLIENT_IDS", "a.apps.googleusercontent.com, b.apps.googleusercontent.com")
+	t.Setenv("KUDZU_GOOGLE_DOMAINS", "example.com,example.org")
 
 	c, err := Load()
 	if err != nil {
@@ -113,6 +123,27 @@ func TestLoadFromEnv(t *testing.T) {
 	}
 	if got, want := c.WriteTokens, []string{"a", "b", "c"}; !equalStrings(got, want) {
 		t.Errorf("WriteTokens = %v, want %v (blanks trimmed)", got, want)
+	}
+	if got, want := c.GoogleClientIDs, []string{"a.apps.googleusercontent.com", "b.apps.googleusercontent.com"}; !equalStrings(got, want) {
+		t.Errorf("GoogleClientIDs = %v, want %v (trimmed)", got, want)
+	}
+	if got, want := c.GoogleDomains, []string{"example.com", "example.org"}; !equalStrings(got, want) {
+		t.Errorf("GoogleDomains = %v, want %v", got, want)
+	}
+	if !c.GoogleEnabled() {
+		t.Error("GoogleEnabled = false with client IDs set, want true")
+	}
+}
+
+func TestGoogleClientIDsNeedDomains(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("KUDZU_GOOGLE_CLIENT_IDS", "a.apps.googleusercontent.com")
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error when KUDZU_GOOGLE_CLIENT_IDS is set without KUDZU_GOOGLE_DOMAINS")
+	}
+	if !strings.Contains(err.Error(), "KUDZU_GOOGLE_DOMAINS") {
+		t.Errorf("error = %q, want it to mention KUDZU_GOOGLE_DOMAINS", err)
 	}
 }
 

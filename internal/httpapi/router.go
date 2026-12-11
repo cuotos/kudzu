@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/cuotos/kudzu/internal/googleauth"
 )
 
 // Options configures the HTTP router.
@@ -15,6 +17,7 @@ type Options struct {
 	WriteTokens     []string
 	RequireReadAuth bool
 	UIWrites        bool
+	Google          *googleauth.Verifier // nil = Google sign-in off
 	Log             *slog.Logger
 }
 
@@ -27,7 +30,8 @@ func NewRouter(opts Options) http.Handler {
 	}
 	srv := newServer(opts.Service, log)
 	srv.uiWrites = opts.UIWrites
-	auth := newTokenAuth(opts.WriteTokens)
+	srv.google = opts.Google != nil
+	auth := newAuthenticator(opts.WriteTokens, opts.Google, log)
 
 	mux := http.NewServeMux()
 
@@ -54,6 +58,10 @@ func NewRouter(opts Options) http.Handler {
 	// the server, so it sits outside the table.
 	if opts.MetricsHandler != nil {
 		mux.Handle("GET /metrics", opts.MetricsHandler)
+	}
+
+	if opts.Google != nil {
+		registerUIAPI(mux, srv, auth, log, opts.Metrics)
 	}
 
 	return mux
