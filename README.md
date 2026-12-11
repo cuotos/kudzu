@@ -169,6 +169,8 @@ groups immediately. Without the App, a trip is simply caught by the next
 |---|---|---|
 | `KUDZU_ADDR` | `:8080` | listen address |
 | `REDIS_ADDR` / `REDIS_PASSWORD` / `REDIS_DB` | `localhost:6379` / – / `0` | state store |
+| `REDIS_USERNAME` | – | Redis ACL user; empty uses the default user |
+| `REDIS_TLS` | `false` | connect to Redis over TLS, verifying the certificate against the `REDIS_ADDR` host |
 | `KUDZU_WRITE_TOKENS` | – | comma-separated bearer tokens for write endpoints (fail-closed if empty) |
 | `KUDZU_REQUIRE_READ_AUTH` | `false` | also require a token on reads |
 | `KUDZU_UI_WRITES` | `false` | reveal the gate board's freeze/unfreeze/window controls |
@@ -289,6 +291,17 @@ helm upgrade --install kudzu oci://ghcr.io/cuotos/charts/kudzu --version <X.Y.Z>
 
 When `redis.enabled` is true, `REDIS_ADDR` is derived from the bundled Service
 and `config.redis.addr` is ignored.
+
+For a managed Redis or Valkey that needs TLS, such as ElastiCache Serverless,
+also set `config.redis.tls=true`. If it uses ACL users, set
+`config.redis.username` and put the password in the `redis-password` key of the
+secret. Both settings apply only to an external Redis.
+
+```sh
+  --set redis.enabled=false \
+  --set config.redis.addr=kudzu-abc123.serverless.euw1.cache.amazonaws.com:6379 \
+  --set config.redis.tls=true
+```
 
 ### Persisting the bundled Redis
 

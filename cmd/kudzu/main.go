@@ -41,9 +41,11 @@ func run(log *slog.Logger) error {
 	}
 
 	rdb := goredis.NewClient(&goredis.Options{
-		Addr:     cfg.RedisAddr,
-		Password: cfg.RedisPassword,
-		DB:       cfg.RedisDB,
+		Addr:      cfg.RedisAddr,
+		Username:  cfg.RedisUsername,
+		Password:  cfg.RedisPassword,
+		DB:        cfg.RedisDB,
+		TLSConfig: cfg.RedisTLSConfig(),
 	})
 	defer rdb.Close()
 

@@ -22,6 +22,12 @@ config:
     # Redis below is enabled, REDIS_ADDR is derived from its Service instead.
     addr: "redis:6379"
     db: 0
+    # External Redis only. Connect over TLS, verifying the certificate against
+    # the host in addr. ElastiCache Serverless requires this.
+    tls: false
+    # External Redis only. ACL username; empty uses the default user. The
+    # password comes from secrets.keys.redisPassword.
+    username: ""
 
 # Bundled single-node Redis (Deployment + Service). Convenient for getting
 # started. By default state is in-memory only, so a Redis restart clears all

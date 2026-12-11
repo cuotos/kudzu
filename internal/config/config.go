@@ -2,7 +2,9 @@
 package config
 
 import (
+	"crypto/tls"
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -12,8 +14,10 @@ import (
 type Config struct {
 	Addr            string // listen address, e.g. ":8080"
 	RedisAddr       string // host:port
+	RedisUsername   string // ACL user; empty means the default user
 	RedisPassword   string
 	RedisDB         int
+	RedisTLS        bool // connect over TLS (required by e.g. ElastiCache Serverless)
 	WriteTokens     []string // bearer tokens accepted on write endpoints
 	RequireReadAuth bool     // also require a token on read endpoints
 	// UIWrites reveals the gate board's freeze/unfreeze/schedule controls. Off
@@ -38,7 +42,9 @@ func Load() (Config, error) {
 	c := Config{
 		Addr:             getenv("KUDZU_ADDR", ":8080"),
 		RedisAddr:        getenv("REDIS_ADDR", "localhost:6379"),
+		RedisUsername:    os.Getenv("REDIS_USERNAME"),
 		RedisPassword:    os.Getenv("REDIS_PASSWORD"),
+		RedisTLS:         getbool("REDIS_TLS", false),
 		CheckContext:     getenv("REQUIRED_CHECK_CONTEXT", "kudzu-gate"),
 		GitHubAPIBaseURL: getenv("GITHUB_API_BASE_URL", "https://api.github.com/"),
 		RequireReadAuth:  getbool("KUDZU_REQUIRE_READ_AUTH", false),
@@ -69,6 +75,19 @@ func Load() (Config, error) {
 		}
 	}
 	return c, nil
+}
+
+// RedisTLSConfig returns the TLS settings for the Redis connection, or nil when
+// REDIS_TLS is off. The certificate is verified against the host in REDIS_ADDR.
+func (c Config) RedisTLSConfig() *tls.Config {
+	if !c.RedisTLS {
+		return nil
+	}
+	host, _, err := net.SplitHostPort(c.RedisAddr)
+	if err != nil {
+		host = c.RedisAddr // no port given
+	}
+	return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 }
 
 // EvictionEnabled reports whether GitHub App credentials are present.
