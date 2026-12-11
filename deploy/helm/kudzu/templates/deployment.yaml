@@ -46,6 +46,12 @@ spec:
               value: "{{ include "kudzu.fullname" . }}-redis:{{ .Values.redis.port }}"
             {{- else }}
               value: {{ .Values.config.redis.addr | quote }}
+            - name: REDIS_TLS
+              value: {{ .Values.config.redis.tls | quote }}
+            {{- with .Values.config.redis.username }}
+            - name: REDIS_USERNAME
+              value: {{ . | quote }}
+            {{- end }}
             {{- end }}
             - name: REDIS_DB
               value: {{ .Values.config.redis.db | quote }}

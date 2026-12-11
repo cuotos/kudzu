@@ -9,7 +9,8 @@ import (
 // allEnv lists every variable Load reads, so a test can neutralise the host
 // environment before asserting on defaults.
 var allEnv = []string{
-	"KUDZU_ADDR", "REDIS_ADDR", "REDIS_PASSWORD", "REDIS_DB",
+	"KUDZU_ADDR", "REDIS_ADDR", "REDIS_USERNAME", "REDIS_PASSWORD", "REDIS_DB",
+	"REDIS_TLS",
 	"REQUIRED_CHECK_CONTEXT", "GITHUB_API_BASE_URL", "KUDZU_REQUIRE_READ_AUTH",
 	"KUDZU_UI_WRITES",
 	"BREAKER_FAILURE_THRESHOLD", "KUDZU_WRITE_TOKENS",
@@ -39,6 +40,12 @@ func TestLoadDefaults(t *testing.T) {
 	if c.RedisDB != 0 {
 		t.Errorf("RedisDB = %d, want 0", c.RedisDB)
 	}
+	if c.RedisUsername != "" {
+		t.Errorf("RedisUsername = %q, want empty", c.RedisUsername)
+	}
+	if c.RedisTLS || c.RedisTLSConfig() != nil {
+		t.Error("Redis TLS on by default, want off")
+	}
 	if c.CheckContext != "kudzu-gate" {
 		t.Errorf("CheckContext = %q, want kudzu-gate", c.CheckContext)
 	}
@@ -66,8 +73,10 @@ func TestLoadFromEnv(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("KUDZU_ADDR", ":9090")
 	t.Setenv("REDIS_ADDR", "redis:6379")
+	t.Setenv("REDIS_USERNAME", "kudzu")
 	t.Setenv("REDIS_PASSWORD", "s3cret")
 	t.Setenv("REDIS_DB", "3")
+	t.Setenv("REDIS_TLS", "true")
 	t.Setenv("REQUIRED_CHECK_CONTEXT", "deploy-gate")
 	t.Setenv("KUDZU_REQUIRE_READ_AUTH", "true")
 	t.Setenv("KUDZU_UI_WRITES", "true")
@@ -83,6 +92,12 @@ func TestLoadFromEnv(t *testing.T) {
 	}
 	if c.RedisDB != 3 {
 		t.Errorf("RedisDB = %d, want 3", c.RedisDB)
+	}
+	if c.RedisUsername != "kudzu" {
+		t.Errorf("RedisUsername = %q, want kudzu", c.RedisUsername)
+	}
+	if !c.RedisTLS {
+		t.Error("RedisTLS = false, want true")
 	}
 	if c.CheckContext != "deploy-gate" {
 		t.Errorf("CheckContext = %q", c.CheckContext)
@@ -161,6 +176,27 @@ func TestPrivateKeyFileMissingErrors(t *testing.T) {
 	t.Setenv("GITHUB_APP_PRIVATE_KEY_FILE", filepath.Join(t.TempDir(), "nope.pem"))
 	if _, err := Load(); err == nil {
 		t.Fatal("expected error reading missing private key file")
+	}
+}
+
+func TestRedisTLSConfig(t *testing.T) {
+	cases := []struct {
+		name, addr, wantHost string
+	}{
+		{"host and port", "kudzu-abc.serverless.euw1.cache.amazonaws.com:6379", "kudzu-abc.serverless.euw1.cache.amazonaws.com"},
+		{"host only", "redis.internal", "redis.internal"},
+	}
+	for _, tc := range cases {
+		got := Config{RedisAddr: tc.addr, RedisTLS: true}.RedisTLSConfig()
+		if got == nil {
+			t.Fatalf("%s: RedisTLSConfig = nil with TLS on", tc.name)
+		}
+		if got.ServerName != tc.wantHost {
+			t.Errorf("%s: ServerName = %q, want %q", tc.name, got.ServerName, tc.wantHost)
+		}
+		if got.InsecureSkipVerify {
+			t.Errorf("%s: certificate verification is off", tc.name)
+		}
 	}
 }
 
